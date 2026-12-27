@@ -19,6 +19,10 @@ Format, create and tidy Markdown tables in the browser. Fully offline, zero depe
 - **Local server (optional):** `node serve.js` → http://127.0.0.1:8787
 - **Shortcut:** `Ctrl+Enter` formats input.
 
+Choose **New table** to set the number of columns and rows, or **Paste data** to import Markdown, CSV, or spreadsheet cells. Either action replaces the sample table and can be undone. Edit in either pane, then use **Copy Markdown**.
+
+On narrow screens, switch between **Table** and **Markdown** using the tabs. On touchscreens, tap a row number or column letter to reveal its controls. Open **Offline & private** for live checks. **Wipe data** requires a second tap and clears the undo history.
+
 ## Test
 ```bash
 npm test
