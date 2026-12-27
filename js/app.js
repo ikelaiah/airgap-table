@@ -10,7 +10,7 @@
   const OVERSCAN = 12;            // extra rows rendered above/below the viewport
   const HISTORY_BUDGET = 60000000; // max chars held by undo snapshots
   const fmtNum = (n) => n.toLocaleString();
-  const GUTTER = 56; // px, matches --gutter in CSS
+  const GUTTER = 66; // px, matches --gutter in CSS
   const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
   const SVGNS = "http://www.w3.org/2000/svg";
 
@@ -22,9 +22,16 @@
   let active = null; // { r, c }
 
   /* ---------- safety indicators (measured, not claimed) ---------- */
-  let blocked = 0;
+  const privacyButton = $("verify-toggle");
+  let blocked = 0, foreignFiles = false;
+  function showPrivacy() {
+    const warning = blocked || foreignFiles;
+    privacyButton.classList.toggle("bad", !!warning);
+    $("privacy").textContent = warning ? "Check privacy" : "Offline & private";
+  }
   document.addEventListener("securitypolicyviolation", () => {
     blocked++;
+    showPrivacy();
     $("proof-net").classList.replace("ok", "bad");
     $("net-sub").textContent = blocked + " attempt" + (blocked > 1 ? "s" : "") + " blocked by policy";
   });
@@ -33,7 +40,9 @@
     const entries = performance.getEntriesByType("resource");
     const foreign = entries.filter((e) => new URL(e.name, location.href).origin !== location.origin);
     const sub = $("files-sub");
-    if (foreign.length) {
+    foreignFiles = foreign.length > 0;
+    showPrivacy();
+    if (foreignFiles) {
       $("proof-files").classList.replace("ok", "bad");
       sub.textContent = foreign.length + " external file" + (foreign.length > 1 ? "s" : "") + " detected";
     } else {
@@ -42,25 +51,64 @@
     sub.title = [location.pathname].concat(entries.map((e) => new URL(e.name).pathname)).join("\n");
   }
 
-  $("verify-toggle").addEventListener("click", (e) => {
-    const open = e.currentTarget.getAttribute("aria-expanded") !== "true";
-    e.currentTarget.setAttribute("aria-expanded", String(open));
-    $("verify").hidden = !open;
+  /* Native dialogs own focus, Escape and focus restoration. */
+  document.querySelectorAll("[data-dialog]").forEach((b) => {
+    b.addEventListener("click", () => $(b.dataset.dialog).showModal());
   });
+  document.querySelectorAll("[data-close]").forEach((b) => {
+    b.addEventListener("click", () => b.closest("dialog").close());
+  });
+
+  const singlePane = matchMedia("(max-width: 940px)");
+  const tabs = [$("table-tab"), $("md-tab")];
+  let currentTab = tabs[0];
+  function showView(tab) {
+    currentTab = tab;
+    for (const b of tabs) {
+      const selected = b === tab;
+      b.setAttribute("aria-selected", String(selected));
+      b.tabIndex = selected ? 0 : -1;
+      const pane = $(b.getAttribute("aria-controls"));
+      pane.hidden = singlePane.matches && !selected;
+      if (singlePane.matches) {
+        pane.setAttribute("role", "tabpanel");
+        pane.setAttribute("aria-labelledby", b.id);
+      } else {
+        pane.removeAttribute("role");
+        pane.setAttribute("aria-labelledby", pane.querySelector("h2").id);
+      }
+    }
+    if (!scroller.closest("[hidden]")) {
+      if (vt && vt.needsLayout) render();
+      else scheduleWindow();
+    }
+    syncLines();
+  }
+  tabs.forEach((b) => b.addEventListener("click", () => showView(b)));
+  singlePane.addEventListener("change", () => showView(document.activeElement === md ? tabs[1] : currentTab));
+  function arrowSelect(buttons) {
+    buttons.forEach((b, i) => b.addEventListener("keydown", (e) => {
+      const next = { ArrowLeft: 1 - i, ArrowRight: 1 - i, Home: 0, End: 1 }[e.key];
+      if (next == null) return;
+      e.preventDefault();
+      buttons[next].focus();
+      buttons[next].click();
+    }));
+  }
+  arrowSelect(tabs);
 
   /* Paste reassurance: at the moment people worry most, the network proof answers. */
   const netText = () => (blocked ? blocked + " attempt" + (blocked > 1 ? "s" : "") + " blocked by policy" : "0 outbound connections");
   const fmtChars = (n) => (n < 10000 ? fmtNum(n) : n < 1e6 ? (n / 1e3).toFixed(1) + "K" : (n / 1e6).toFixed(1) + "M") + (n === 1 ? " character" : " characters");
   let reassureTimer = 0;
   function reassure(chars) {
-    if (blocked) return; // never paper over a real warning
-    const proof = $("proof-net"), sub = $("net-sub");
+    if (blocked || foreignFiles) return; // never paper over a real warning
+    const proof = privacyButton, sub = $("net-sub");
     sub.textContent = "Pasted " + fmtChars(chars) + " · 0 sent";
-    proof.classList.remove("pulse");
-    void proof.offsetWidth; // restart the animation on repeat pastes
+    $("privacy").textContent = "Pasted · 0 sent";
     proof.classList.add("pulse");
     clearTimeout(reassureTimer);
-    reassureTimer = setTimeout(() => { sub.textContent = netText(); proof.classList.remove("pulse"); }, 2600);
+    reassureTimer = setTimeout(() => { sub.textContent = netText(); showPrivacy(); proof.classList.remove("pulse"); }, 2600);
   }
   document.addEventListener("paste", (e) => {
     const text = e.clipboardData && e.clipboardData.getData("text/plain");
@@ -68,46 +116,41 @@
   }, true);
 
   /* Wipe: an inline second click instead of a modal, then the data visibly leaves. */
-  const wipeBtn = $("wipe"), wipeLabel = wipeBtn.lastChild;
+  const wipeBtn = $("wipe"), wipeLabel = wipeBtn.querySelector("span");
   let wipeArmed = 0;
   function disarmWipe() {
+    if (wipeArmed) say("Wipe canceled.");
     clearTimeout(wipeArmed);
     wipeArmed = 0;
     wipeBtn.classList.remove("armed");
-    wipeLabel.textContent = " Wipe data";
+    wipeBtn.setAttribute("aria-label", "Wipe data");
+    wipeLabel.textContent = "Wipe data";
   }
   wipeBtn.addEventListener("blur", disarmWipe);
   wipeBtn.addEventListener("click", () => {
     if (!wipeArmed) {
       wipeBtn.classList.add("armed");
-      wipeLabel.textContent = " Click again to wipe";
-      say("Click Wipe again to clear the table, Markdown and undo history. This cannot be undone.");
+      wipeBtn.setAttribute("aria-label", "Confirm wipe");
+      wipeLabel.textContent = "Confirm wipe";
+      say("Confirm to permanently clear the table, Markdown and undo history.");
       wipeArmed = setTimeout(disarmWipe, 3500);
       return;
     }
     disarmWipe();
-    // Clear the data first; the dissolve below only plays on the leftover pixels.
     model = { header: [], align: [], rows: [] };
     rowIds = []; colIds = []; undoStack = []; redoStack = []; active = null;
-    parseJob++; fmtJob++; // cancel any background work holding the old data
-    mdFull = null; md.readOnly = false; $("md-large").hidden = true;
+    cancelWork();
+    clearTimeout(reassureTimer);
+    $("net-sub").textContent = netText();
+    privacyButton.classList.remove("pulse");
+    showPrivacy();
+    resetCopy();
+    setMarkdown("");
     syncHistoryButtons();
-    const finish = () => {
-      md.value = "";
-      md.classList.remove("dissolving");
-      wipedNotice = true;
-      render();
-      say("Wiped. Table, Markdown and undo history are cleared from this tab's memory.");
-    };
-    if (reduceMotion.matches || !Element.prototype.animate) { finish(); return; }
-    const ease = "cubic-bezier(0.4, 0, 1, 1)";
-    const rows = Array.from(scroller.querySelectorAll("thead tr, tbody tr[data-id], .add"));
-    rows.forEach((n, i) => n.animate(
-      [{ opacity: 1, transform: "translateY(0)", filter: "blur(0)" }, { opacity: 0, transform: "translateY(-6px)", filter: "blur(3px)" }],
-      { duration: 220, delay: Math.min(i, 14) * 16, easing: ease, fill: "forwards" }
-    ));
-    md.classList.add("dissolving");
-    setTimeout(finish, 220 + Math.min(rows.length, 14) * 16);
+    wipedNotice = true;
+    render();
+    showView(tabs[0]);
+    say("Wiped table, Markdown and undo history.");
   });
   let wipedNotice = false;
 
@@ -190,6 +233,7 @@
   }
   function step(from, to, msg) {
     if (!from.length) return;
+    cancelWork();
     const e = from.pop();
     if (e && e.cell) {
       to.push({ cell: true, r: e.r, c: e.c, v: getCell(e.r, e.c) });
@@ -216,7 +260,8 @@
   function say(msg) { statusEl.textContent = msg; }
   function updateDims() {
     dims.textContent = model.header.length
-      ? fmtNum(model.header.length) + " columns × " + fmtNum(model.rows.length) + " rows"
+      ? fmtNum(model.header.length) + (model.header.length === 1 ? " column" : " columns") +
+        " · " + fmtNum(model.rows.length) + (model.rows.length === 1 ? " row" : " rows")
       : "";
   }
 
@@ -252,22 +297,47 @@
      multi-megabyte textarea on every page layout. The textarea shows a read-only preview. */
   const LARGE_CHARS = 1000000, PREVIEW_LINES = 400;
   let mdFull = null;
+  // Bound the line-number gutter to a small window, even for large pastes.
+  const lines = $("lines");
+  let lineCount = 1, firstLine = -1;
+  function syncLines() {
+    const lineHeight = parseFloat(getComputedStyle(md).lineHeight);
+    const first = Math.floor(md.scrollTop / lineHeight);
+    if (first !== firstLine) {
+      firstLine = first;
+      const numbers = [];
+      for (let i = first + 1; i <= Math.min(lineCount, first + 160); i++) numbers.push(i);
+      lines.textContent = numbers.join("\n");
+    }
+    lines.style.transform = "translateY(-" + (md.scrollTop % lineHeight) + "px)";
+  }
+  function countLines() {
+    const text = md.value;
+    lineCount = 1;
+    for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) lineCount++;
+    firstLine = -1;
+    syncLines();
+  }
+  md.addEventListener("scroll", syncLines, { passive: true });
+
   function setMarkdown(text) {
     if (text.length <= LARGE_CHARS) {
       mdFull = null;
       md.readOnly = false;
       $("md-large").hidden = true;
       md.value = text;
+      countLines();
       return;
     }
     mdFull = text;
-    let cut = -1, lines = 0;
-    while (lines < PREVIEW_LINES && (cut = text.indexOf("\n", cut + 1)) !== -1) lines++;
+    let cut = -1, previewCount = 0;
+    while (previewCount < PREVIEW_LINES && (cut = text.indexOf("\n", cut + 1)) !== -1) previewCount++;
     let total = 0;
     for (let i = text.indexOf("\n"); i !== -1; i = text.indexOf("\n", i + 1)) total++;
     md.readOnly = true;
     md.value = text.slice(0, cut === -1 ? text.length : cut) + "\n";
-    $("md-large-text").textContent = "Large table: showing the first " + fmtNum(PREVIEW_LINES) + " of " +
+    countLines();
+    $("md-large-text").textContent = "Large table: showing the first " + fmtNum(previewCount) + " of " +
       fmtNum(total) + " lines (" + (text.length / 1048576).toFixed(1) + " MB). Copy includes everything.";
     $("md-large").hidden = false;
   }
@@ -279,17 +349,24 @@
     mdFull = null;
     $("md-large").hidden = true;
     md.readOnly = false;
-    setTimeout(() => { md.value = text; md.focus(); md.setSelectionRange(0, 0); }, 30);
+    md.value = text;
+    countLines();
+    md.focus();
+    md.setSelectionRange(0, 0);
   });
 
   let fmtJob = 0;
   function writeMarkdown(force) {
     updateDims();
     if (!force && document.activeElement === md && !md.readOnly) return;
+    clearTimeout(cellTimer);
+    cellTimer = 0;
     const job = ++fmtJob, opts = { compact: style === "compact" };
+    copyBtn.disabled = model.rows.length >= ASYNC_ROWS;
     if (model.rows.length < ASYNC_ROWS) { setMarkdown(T.format(model, opts)); return; }
     const f = new T.Formatter(model, opts);
     runSliced(f, () => job === fmtJob, "Writing Markdown", () => {
+      copyBtn.disabled = false;
       if (force || document.activeElement !== md || md.readOnly) setMarkdown(f.result());
     });
   }
@@ -366,8 +443,19 @@
   const vrows = new Map(); // row index -> <tr>
   let colWidths = [];
 
-  const clampW = (w) => Math.max(6, Math.min(40, w));
-  const colCss = (w) => "calc(" + w + "ch + 26px)";
+  const clampW = (w) => Math.max(9, Math.min(40, w));
+
+  // Distribute surplus space across data columns only. The sticky gutter
+  // stays aligned with the row controls even on a one-column table.
+  function sizeColumns(table, cols) {
+    const total = colWidths.reduce((a, w) => a + w, 0);
+    const natural = total + "ch + " + (GUTTER + cols.length * 26) + "px";
+    table.style.width = "calc(" + natural + ")";
+    cols.forEach((col, i) => {
+      col.style.width = `calc(${colWidths[i]}ch + 26px + (100% - (${natural})) / ${cols.length})`;
+    });
+  }
+
   function computeColWidths() {
     const n = model.header.length, rows = model.rows;
     const w = model.header.map((h) => clampW(T.displayWidth(show(h)) + 1));
@@ -381,17 +469,21 @@
     }
     return w;
   }
-  function tableWidth() {
-    let ch = 0;
-    colWidths.forEach((w) => { ch += w; });
-    return "calc(" + GUTTER + "px + " + ch + "ch + " + colWidths.length * 26 + "px)";
-  }
   function growCol(c, v) {
     const w = clampW(T.displayWidth(show(v)));
     if (!vt || w <= colWidths[c]) return;
     colWidths[c] = w;
-    vt.cols[c].style.width = colCss(w);
-    vt.table.style.width = tableWidth();
+    sizeColumns(vt.table, vt.cols);
+  }
+
+  const touch = matchMedia("(hover: none)");
+  function axisLabel(cls, value, grip) {
+    if (!touch.matches) return el("span", cls, value);
+    const label = el("button", cls, value);
+    label.type = "button";
+    label.setAttribute("aria-label", (cls === "num" ? "Row " : "Column ") + value + " tools");
+    label.addEventListener("click", () => grip.focus({ preventScroll: true }));
+    return label;
   }
 
   function buildRow(r) {
@@ -402,14 +494,13 @@
     const g = el("th", "gutter");
     g.scope = "row";
     if (active && active.r === r) g.classList.add("is-active");
-    const num = el("span", "num", fmtNum(r + 1));
     const tools = el("span", "tools");
     const grip = iconButton("grip", "Move row " + (r + 1) + " (drag, or arrow keys)", "grip");
     grip.dataset.drag = "row"; grip.dataset.r = r;
     const del = iconButton("x", "Delete row " + (r + 1), "del");
     del.dataset.act = "delrow"; del.dataset.r = r;
     tools.append(grip, del);
-    g.append(num, tools);
+    g.append(axisLabel("num", fmtNum(r + 1), grip), tools);
     tr.appendChild(g);
     for (let c = 0; c < n; c++) {
       const td = el("td", "a-" + model.align[c]);
@@ -476,13 +567,12 @@
     const gcol = el("col");
     gcol.style.width = GUTTER + "px";
     colgroup.appendChild(gcol);
-    const cols = colWidths.map((w) => {
+    const cols = colWidths.map(() => {
       const col = el("col");
-      col.style.width = colCss(w);
       colgroup.appendChild(col);
       return col;
     });
-    table.style.width = tableWidth();
+    sizeColumns(table, cols);
 
     const bar = el("tr", "colbar");
     bar.appendChild(el("th", "corner"));
@@ -494,7 +584,6 @@
       const a = model.align[c];
       const th = el("th", "colctl");
       th.dataset.cid = cid; th.dataset.c = c;
-      const letter = el("span", "letter", colName(c));
       const tools = el("span", "tools");
       const grip = iconButton("grip", "Move column " + colName(c) + " (drag, or arrow keys)", "grip");
       grip.dataset.drag = "col"; grip.dataset.c = c;
@@ -504,7 +593,7 @@
       del.dataset.act = "delcol"; del.dataset.c = c;
       if (n === 1) del.disabled = true;
       tools.append(grip, al, del);
-      th.append(letter, tools);
+      th.append(axisLabel("letter", colName(c), grip), tools);
       bar.appendChild(th);
 
       const h = el("th", "a-" + a);
@@ -543,6 +632,7 @@
     scroller.appendChild(wrap);
 
     vt = { table, thead, tbody, topSp, botSp, cols, rowH: 37, tbodyTop: 0, headH: 0 };
+    if (!scroller.clientWidth) { vt.needsLayout = true; return; }
     if (model.rows.length) {
       const probe = buildRow(0);
       tbody.insertBefore(probe, botSp);
@@ -562,7 +652,7 @@
   /* Render only rows inside the viewport (plus overscan). Kept rows are never moved,
      so a focused cell stays focused while you scroll near it. */
   function updateWindow() {
-    if (!vt || drag) return;
+    if (!vt || vt.needsLayout || drag) return;
     const N = model.rows.length, H = vt.rowH;
     const top = scroller.scrollTop - vt.tbodyTop;
     const first = Math.max(0, Math.min(N, Math.floor(top / H) - OVERSCAN));
@@ -616,6 +706,7 @@
 
   /* Scroll a row into view (below the sticky header), materialize it, then focus. */
   function focusCell(r, c, select) {
+    if (scroller.closest("[hidden]")) return;
     if (r >= 0 && vt) {
       const H = vt.rowH, rowTop = vt.tbodyTop + r * H;
       const viewTop = scroller.scrollTop + vt.headH, viewBot = scroller.scrollTop + scroller.clientHeight;
@@ -658,6 +749,10 @@
     if (focus) focus();
   }
   function newTable(cols, rows) {
+    cancelWork();
+    active = null;
+    showView(tabs[0]);
+    scroller.scrollTop = scroller.scrollLeft = 0;
     mutate(() => { model = T.blank(cols, rows); freshIds(); }, "New table created.", () => focusCell(-1, 0, true));
   }
   function addRow(at) {
@@ -819,7 +914,13 @@
     setCell(r, c, v);
     growCol(c, v);
     if (model.rows.length < ASYNC_ROWS) writeMarkdown();
-    else { clearTimeout(cellTimer); cellTimer = setTimeout(writeMarkdown, 250); updateDims(); }
+    else {
+      clearTimeout(cellTimer);
+      fmtJob++;
+      copyBtn.disabled = true;
+      cellTimer = setTimeout(() => writeMarkdown(true), 250);
+      updateDims();
+    }
   });
   let cellTimer = 0;
 
@@ -905,30 +1006,65 @@
   scroller.addEventListener("drop", (e) => e.preventDefault());
 
   /* ---------- markdown side ---------- */
-  let mdTimer = 0, parseJob = 0;
+  let mdTimer = 0, parseJob = 0, parsing = false, formatAfterParse = false;
+  function cancelWork() {
+    clearTimeout(mdTimer);
+    clearTimeout(cellTimer);
+    mdTimer = cellTimer = 0;
+    copyBtn.disabled = false;
+    $("table-pane").inert = false;
+    parseJob++;
+    fmtJob++;
+    parsing = formatAfterParse = false;
+  }
+  function formatCurrent() {
+    if (mdTimer) {
+      clearTimeout(mdTimer);
+      parseText(md.value, true);
+    } else if (parsing) {
+      formatAfterParse = true;
+    } else if (model.header.length) {
+      writeMarkdown(true);
+      say("Formatted.");
+    } else say("Nothing to format.");
+  }
   function parseText(text, rewrite) {
+    mdTimer = 0;
     const job = ++parseJob;
     if (text.length > MAX_CHARS) { say("Input too large (max 25 MB)."); return; }
+    parsing = true;
     const apply = (t, ms) => {
+      parsing = false;
+      $("table-pane").inert = false;
+      copyBtn.disabled = false;
       model = t;
       freshIds();
       active = null;
       scroller.scrollTop = 0;
       render();
-      if (rewrite) writeMarkdown(true); else updateDims();
+      if (rewrite || formatAfterParse) writeMarkdown(true);
+      formatAfterParse = false;
       if (!model.header.length) say("No table found in the Markdown yet.");
       else if (ms != null) say("Loaded " + fmtNum(model.rows.length) + " rows in " + (ms / 1000).toFixed(1) + " s. Nothing left this tab.");
       else say("Table updated from Markdown.");
     };
     if (text.length < SYNC_PARSE_CHARS) { apply(T.parse(text)); return; }
+    $("table-pane").inert = true;
+    copyBtn.disabled = true;
     const p = new T.Parser(text);
     runSliced(p, () => job === parseJob, () => "Reading " + fmtNum(p.rowsSoFar()) + " rows", (ms) => apply(p.result(), ms));
   }
+  md.addEventListener("blur", () => {
+    if (mdTimer) {
+      clearTimeout(mdTimer);
+      parseText(md.value, false);
+    }
+  });
   md.addEventListener("focus", () => { mdSession = false; });
   md.addEventListener("input", () => {
     if (!mdSession) { pushHistory(); mdSession = true; }
-    clearTimeout(mdTimer);
-    parseJob++; // cancel a parse that is already running
+    cancelWork();
+    countLines();
     mdTimer = setTimeout(() => parseText(md.value, false), md.value.length < SYNC_PARSE_CHARS ? 120 : 200);
   });
   /* Big pastes skip the textarea entirely and go straight to the sliced parser. */
@@ -937,15 +1073,20 @@
     if (text.length <= LARGE_CHARS && !md.readOnly) return;
     e.preventDefault();
     if (!text) return;
-    clearTimeout(mdTimer);
+    importTable(text);
+  });
+  function importTable(text) {
+    if (text.length > MAX_CHARS) { say("Paste too large (max 25 MB)."); return; }
+    cancelWork();
     pushHistory();
     mdFull = null;
     md.readOnly = true;
     md.value = "";
+    countLines();
     $("md-large-text").textContent = "Reading " + (text.length / 1048576).toFixed(1) + " MB…";
     $("md-large").hidden = false;
     parseText(text, true);
-  });
+  }
   md.addEventListener("keydown", (e) => {
     if ((e.ctrlKey || e.metaKey) && e.key === "Enter") { e.preventDefault(); $("format").click(); }
   });
@@ -953,16 +1094,16 @@
   /* ---------- toolbar ---------- */
   $("undo").addEventListener("click", undo);
   $("redo").addEventListener("click", redo);
-  $("format").addEventListener("click", () => {
-    if (!model.header.length) { say("Nothing to format."); return; }
-    writeMarkdown(true);
-    say("Formatted.");
-  });
-  document.querySelectorAll(".seg button").forEach((b) => b.addEventListener("click", () => {
+  $("format").addEventListener("click", formatCurrent);
+  const styles = document.querySelectorAll(".seg button");
+  arrowSelect(styles);
+  styles.forEach((b) => b.addEventListener("click", () => {
     style = b.dataset.style;
-    document.querySelectorAll(".seg button").forEach((x) => x.setAttribute("aria-checked", String(x === b)));
-    writeMarkdown(true);
-    say(style === "compact" ? "Compact output." : "Padded output.");
+    styles.forEach((x) => {
+      x.setAttribute("aria-checked", String(x === b));
+      x.tabIndex = x === b ? 0 : -1;
+    });
+    formatCurrent();
   }));
   $("align").addEventListener("change", (e) => {
     const v = e.target.value;
@@ -975,15 +1116,41 @@
     if (model.rows.length + 1 > MAX_COLS) { say("Transpose works on tables with up to " + (MAX_COLS - 1) + " rows."); return; }
     mutate(() => { model = T.transpose(model); freshIds(); }, "Transposed.");
   });
-  $("new").addEventListener("click", () => newTable(parseInt($("cols").value, 10) || 1, parseInt($("rows").value, 10) || 0));
+  $("create").addEventListener("submit", (e) => {
+    e.preventDefault();
+    $("create").close();
+    newTable($("cols").valueAsNumber, $("rows").valueAsNumber);
+  });
+  const input = $("input");
+  $("paste").addEventListener("close", () => {
+    input.value = "";
+    input.setCustomValidity("");
+  });
+  input.addEventListener("input", () => input.setCustomValidity(""));
+  $("paste").addEventListener("submit", (e) => {
+    e.preventDefault();
+    if (input.value.length > MAX_CHARS || !input.value.trim()) {
+      input.setCustomValidity(input.value.length > MAX_CHARS ? "Paste up to 25 MB." : "Paste some table data.");
+      input.reportValidity();
+      return;
+    }
+    const text = input.value;
+    $("paste").close();
+    showView(tabs[0]);
+    importTable(text);
+  });
 
   /* Copy confirmation: the button itself becomes the receipt, then quietly reverts. */
   const copyBtn = $("copy");
   const copyIdle = Array.from(copyBtn.childNodes).map((n) => n.cloneNode(true));
   let copyTimer = 0;
-  function confirmCopy(rows) {
+  function resetCopy() {
     clearTimeout(copyTimer);
-    copyBtn.style.minWidth = copyBtn.offsetWidth + "px";
+    copyBtn.classList.remove("copied");
+    copyBtn.replaceChildren(...copyIdle.map((n) => n.cloneNode(true)));
+  }
+  function confirmCopy() {
+    clearTimeout(copyTimer);
     copyBtn.textContent = "";
     const s = document.createElementNS(SVGNS, "svg");
     s.setAttribute("viewBox", "0 0 24 24");
@@ -992,42 +1159,58 @@
     const p = document.createElementNS(SVGNS, "path");
     p.setAttribute("d", "M5 12.5l4.5 4.5L19 7.5");
     s.appendChild(p);
-    copyBtn.append(s, document.createTextNode(rows ? "Copied " + fmtNum(rows) + (rows === 1 ? " row" : " rows") : "Copied"));
+    copyBtn.append(s, document.createTextNode("Copied"));
     copyBtn.classList.add("copied");
-    copyTimer = setTimeout(() => {
-      copyBtn.classList.remove("copied");
-      copyBtn.textContent = "";
-      copyIdle.forEach((n) => copyBtn.appendChild(n.cloneNode(true)));
-      copyBtn.style.minWidth = "";
-    }, 1800);
+    copyTimer = setTimeout(resetCopy, 1800);
   }
 
   $("copy").addEventListener("click", () => {
+    // Copy a Markdown table even when delimited text was typed directly.
+    if (mdTimer || parsing || (!md.readOnly && ["csv", "tsv"].includes(T.detectFormat(md.value)))) {
+      formatCurrent();
+      if (copyBtn.disabled) { say("Formatting the table. Copy when ready."); return; }
+    }
     const all = getMarkdown();
     if (!all) { say("Nothing to copy."); return; }
     const done = () => {
       const rows = model.rows.length;
       say("Copied " + (rows ? fmtNum(rows) + " row" + (rows === 1 ? "" : "s") + " of Markdown" : "the Markdown") + " to your clipboard.");
-      confirmCopy(rows);
+      confirmCopy();
     };
-    const fallback = () => { if (mdFull != null) { say("Clipboard unavailable. Use Edit full text, then select all and press Ctrl+C."); return; } md.select(); if (document.execCommand("copy")) done(); else say("Select the Markdown and press Ctrl+C."); };
+    const fallback = () => {
+      showView(tabs[1]);
+      if (mdFull != null) { say("Clipboard unavailable. Use Edit full text, then select all and press Ctrl+C."); return; }
+      md.select();
+      if (document.execCommand("copy")) done();
+      else say("Select the Markdown and press Ctrl+C.");
+    };
     if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(all).then(done, fallback);
     else fallback();
   });
 
   document.addEventListener("keydown", (e) => {
-    if (e.target === md || e.target.closest(".cell") || /INPUT|SELECT/.test(e.target.tagName)) return;
+    if (e.target.closest("dialog") || e.target === md || e.target.closest(".cell") || /INPUT|SELECT/.test(e.target.tagName)) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? redo() : undo(); }
     else if (mod && (e.key === "y" || e.key === "Y")) { e.preventDefault(); redo(); }
   });
 
   /* ---------- start ---------- */
-  model = T.parse("|System|Owner|Data class|Retention|\n|:-|:-|:-:|-:|\n|Payroll|Finance|Restricted|7 years|\n|CRM|Sales|Confidential|3 years|\n|Wiki|IT|Internal|1 year|\n");
+  model = T.parse([
+    "|Project|Owner|Status|Due date|",
+    "|:-|:-|:-|-:|",
+    "|Research|Maya|Done|Jun 02|",
+    "|Wireframes|Noah|Done|Jun 05|",
+    "|UI kit|Alex|In review|Jun 12|",
+    "|Prototype|Maya|Active|Jun 16|",
+    "|Testing|Sam|Planned|Jun 20|",
+    "|Launch|Alex|Planned|Jun 28|",
+  ].join("\n"));
+  showView(tabs[0]);
   freshIds();
   render();
   writeMarkdown(true);
-  say("Ready. Everything you do here stays in this tab.");
+  say("Sample table. Edit any cell to get started.");
   window.addEventListener("load", checkFiles);
   if (document.readyState === "complete") checkFiles();
 })();
