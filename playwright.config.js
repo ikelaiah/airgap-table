@@ -7,7 +7,7 @@ module.exports = defineConfig({
   testDir: "test/browser",
   forbidOnly: true,
   workers: 1,
-  reporter: "list",
+  reporter: process.env.GITHUB_ACTIONS ? [["list"], ["github"]] : "list",
   use: {
     baseURL,
     browserName: "chromium",
