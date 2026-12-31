@@ -148,6 +148,8 @@
     showPrivacy();
     resetCopy();
     wipeTools();
+    freeze.setAttribute("aria-pressed", "false");
+    syncFreeze();
     setMarkdown("");
     syncHistoryButtons();
     wipedNotice = true;
@@ -537,6 +539,7 @@
   }
 
   const columnObserver = new ResizeObserver(entries => {
+    syncFreeze();
     for (const { target } of entries) {
       target.querySelector(".resize").setAttribute("aria-valuenow", target.offsetWidth);
     }
@@ -581,6 +584,11 @@
   }
 
   function render() {
+    endRange();
+    pointerStart = null;
+    active = null;
+    selectRange.disabled = !!filterSource || !model.header.length || model.header.length > MAX_COLS || model.rows.length > MAX_ROWS;
+    freeze.disabled = model.header.length < 2;
     springs.clear();
     if (raf) { cancelAnimationFrame(raf); raf = 0; }
     const keepTop = scroller.scrollTop, keepLeft = scroller.scrollLeft;
@@ -768,6 +776,7 @@
   function cell(r, c, value) {
     const d = el("div", "cell", show(value || ""));
     if (filterSource) return d;
+    if (containsCell(r, c)) d.classList.add("selected");
     if (plaintextOnly === null) {
       d.contentEditable = "plaintext-only";
       plaintextOnly = d.contentEditable === "plaintext-only";
@@ -795,7 +804,8 @@
     if (!d) return;
     d.focus({ preventScroll: true });
     const cr = d.getBoundingClientRect(), sr = scroller.getBoundingClientRect();
-    if (cr.left < sr.left + GUTTER) scroller.scrollLeft -= sr.left + GUTTER - cr.left;
+    const edge = sr.left + GUTTER + (c && scroller.classList.contains("frozen") ? cellAt(-1, 0).parentNode.offsetWidth : 0);
+    if (cr.left < edge) scroller.scrollLeft -= edge - cr.left;
     else if (cr.right > sr.right) scroller.scrollLeft += cr.right - sr.right;
     const range = document.createRange();
     range.selectNodeContents(d);
@@ -973,6 +983,203 @@
   scroller.addEventListener("pointerup", endDrag);
   scroller.addEventListener("pointercancel", endDrag);
 
+  /* ---------- range editing ---------- */
+  const selectRange = $("select-range"), rangeActions = $("range-actions"), freeze = $("freeze");
+  let selection = null, choosing = false, pointerStart = null;
+  function containsCell(r, c) {
+    return !!selection && r >= selection.top && r <= selection.bottom &&
+      c >= selection.left && c <= selection.right;
+  }
+  function paintRange() {
+    scroller.querySelectorAll(".cell[data-r]").forEach(d => {
+      d.classList.toggle("selected", containsCell(+d.dataset.r, +d.dataset.c));
+    });
+  }
+  function endRange() {
+    if (selection) {
+      selection = null;
+      scroller.querySelectorAll(".selected").forEach(d => d.classList.remove("selected"));
+    }
+    choosing = false;
+    selectRange.setAttribute("aria-pressed", "false");
+    selectRange.textContent = "Select range";
+    rangeActions.hidden = true;
+    $("stats").textContent = "";
+    $("bulk-info").textContent = "";
+  }
+  function selectCells(anchor, end, focus = true) {
+    const top = Math.min(anchor.r, end.r), bottom = Math.max(anchor.r, end.r);
+    const left = Math.min(anchor.c, end.c), right = Math.max(anchor.c, end.c);
+    selection = { anchor, end, top, bottom, left, right };
+    choosing = false;
+    selectRange.setAttribute("aria-pressed", "true");
+    selectRange.textContent = "Cancel";
+    rangeActions.hidden = false;
+    if (focus) focusCell(end.r, end.c, false);
+    if (!focus) getSelection().collapse(null);
+    paintRange();
+    const { count, sum, average } = T.rangeStats(model, selection);
+    const number = n => n.toLocaleString(undefined, { maximumSignificantDigits: 12 });
+    const stats = fmtNum(count) + (count === 1 ? " cell" : " cells") +
+      (average == null ? "" : " · Sum " + number(sum) + " · Average " + number(average));
+    $("stats").textContent = stats;
+    const address = (r, c) => colName(c) + (r < 0 ? " header" : r + 1);
+    $("bulk-info").textContent = address(top, left) + " – " + address(bottom, right) + " · " + stats;
+    say(count === 1 ? "Choose the opposite corner or open Actions." : "Range selected. Shift + F10 for actions.");
+  }
+  selectRange.addEventListener("click", () => {
+    if (selection || choosing) { endRange(); say("Selection canceled."); return; }
+    choosing = true;
+    selectRange.setAttribute("aria-pressed", "true");
+    selectRange.textContent = "Cancel";
+    $("stats").textContent = "Choose the first cell.";
+  });
+  function syncFreeze() {
+    const first = scroller.querySelector(".colctl");
+    const enabled = freeze.getAttribute("aria-pressed") === "true";
+    // Never let a wide pinned column cover the rest of the viewport.
+    const fits = first && first.offsetWidth + GUTTER + 80 <= scroller.clientWidth;
+    scroller.classList.toggle("frozen", enabled && !!fits);
+    freeze.title = enabled && !fits ? "Freeze resumes when the pane is wider" : "Keep the first column visible while scrolling";
+  }
+  freeze.addEventListener("click", () => {
+    freeze.setAttribute("aria-pressed", String(freeze.getAttribute("aria-pressed") !== "true"));
+    syncFreeze();
+    if (freeze.getAttribute("aria-pressed") === "true" && !scroller.classList.contains("frozen")) say(freeze.title);
+  });
+  new ResizeObserver(syncFreeze).observe(scroller);
+
+  function point(d) { return { r: +d.dataset.r, c: +d.dataset.c }; }
+  scroller.addEventListener("pointerdown", e => {
+    const d = e.target.closest(".cell[data-r]");
+    if (!d || e.button !== 0) return;
+    const pos = point(d);
+    if (choosing || (e.shiftKey && active) || (selection && selection.top === selection.bottom && selection.left === selection.right)) {
+      e.preventDefault();
+      selectCells(selection?.anchor || (choosing ? pos : active), pos, e.pointerType !== "touch");
+      return;
+    }
+    if (selection) endRange();
+    if (e.pointerType === "mouse") pointerStart = pos;
+  });
+  scroller.addEventListener("pointermove", e => {
+    if (!pointerStart || !(e.buttons & 1)) return;
+    const d = e.target.closest(".cell[data-r]");
+    if (!d) return;
+    const pos = point(d), last = selection?.end || pointerStart;
+    if (last.r === pos.r && last.c === pos.c) return;
+    selectCells(pointerStart, pos);
+  });
+  function stopSelecting() { pointerStart = null; }
+  document.addEventListener("pointerup", stopSelecting);
+  document.addEventListener("pointercancel", stopSelecting);
+  scroller.addEventListener("selectstart", e => { if (selection) e.preventDefault(); });
+  md.addEventListener("focus", endRange);
+
+  function rangeKey(e, pos) {
+    const mod = e.ctrlKey || e.metaKey, key = e.key.toLowerCase();
+    if (e.shiftKey && key === "f10") {
+      if (!selection) selectCells(pos, pos);
+      rangeActions.click();
+      return true;
+    }
+    if (e.shiftKey && key.startsWith("arrow")) {
+      const end = { ...(selection?.end || pos) };
+      const last = model.rows.length - 1, right = model.header.length - 1;
+      if (key === "arrowup") end.r = mod ? -1 : Math.max(-1, end.r - 1);
+      if (key === "arrowdown") end.r = mod ? last : Math.min(last, end.r + 1);
+      if (key === "arrowleft") end.c = mod ? 0 : Math.max(0, end.c - 1);
+      if (key === "arrowright") end.c = mod ? right : Math.min(right, end.c + 1);
+      selectCells(selection?.anchor || pos, end);
+      return true;
+    }
+    if (!selection && !choosing) return false;
+    if (key === "escape") return true;
+    if (!selection) return false;
+    if (mod && (key === "d" || key === "r")) { applyRange(key === "d" ? "down" : "right"); return true; }
+    if (key === "delete" || key === "backspace") { applyRange("clear"); return true; }
+    if (key.startsWith("arrow") || key === "tab" || key === "enter") endRange();
+    return false;
+  }
+
+  function rangeText() {
+    const { top, bottom, left, right } = selection;
+    const line = r => (r < 0 ? model.header : model.rows[r]).slice(left, right + 1);
+    const rows = [];
+    for (let r = top + 1; r <= bottom; r++) rows.push(line(r));
+    return T.delimited({ header: line(top), rows }, "\t", false);
+  }
+  for (const event of ["copy", "cut"]) {
+    scroller.addEventListener(event, e => {
+      if (!selection || !e.clipboardData) return;
+      e.preventDefault();
+      e.clipboardData.setData("text/plain", rangeText());
+      if (event === "cut") applyRange("clear");
+      else say("Copied selected cells.");
+    });
+  }
+  function setBlock(top, left, grid) {
+    grid.forEach((row, i) => row.forEach((v, j) => setCell(top + i, left + j, v)));
+  }
+  function applyRange(op, value = "") {
+    if (!selection || filterSource) return;
+    const { top, bottom, left, right } = selection;
+    const height = bottom - top + 1, width = right - left + 1;
+    const rows = op.endsWith("Rows"), cols = op.endsWith("Cols");
+    const remove = op.startsWith("delete"), duplicate = op.startsWith("duplicate");
+    if (rows && top < 0) { say("Select data rows only."); return; }
+    if (cols && remove && width === model.header.length) { say("Keep at least one column."); return; }
+    if (!remove && ((rows && model.rows.length + height > MAX_ROWS) ||
+        (cols && model.header.length + width > MAX_COLS))) { say("Selection exceeds the grid limit."); return; }
+    let grid;
+    if (!rows && !cols) {
+      try { grid = T.rangeValues(model, selection, op, MAX_CHARS, value); }
+      catch (error) { say(error.message); return; }
+    }
+    mutate(() => {
+      if (rows) {
+        if (remove) {
+          model.rows.splice(top, height);
+          rowIds.splice(top, height);
+        } else {
+          const added = model.rows.slice(top, bottom + 1).map(row => duplicate ? row.slice() : row.map(() => ""));
+          // Avoid spreading a large selection into a function's argument list.
+          const insert = (list, items) => list.slice(0, bottom + 1).concat(items, list.slice(bottom + 1));
+          model.rows = insert(model.rows, added);
+          rowIds = insert(rowIds, added.map(() => nextId++));
+        }
+      } else if (cols) {
+        const change = (list, fresh, copy = duplicate) => {
+          if (remove) list.splice(left, width);
+          else {
+            const source = list.slice(left, right + 1);
+            list.splice(right + 1, 0, ...(copy ? source : source.map(fresh)));
+          }
+        };
+        change(colIds, () => nextId++, false);
+        change(model.align, () => "none");
+        change(model.header, (_, i) => "Header " + (right + i + 2));
+        model.rows.forEach(row => change(row, () => ""));
+      } else setBlock(top, left, grid);
+    }, null, () => focusCell(Math.min(top, model.rows.length - 1), Math.min(left, model.header.length - 1), false));
+    say("Selection updated. Undo to restore.");
+  }
+  $("bulk").addEventListener("click", async e => {
+    const op = e.target.dataset.op;
+    if (!op || !selection) return;
+    $("bulk").close();
+    if (op !== "copy" && op !== "cut") { applyRange(op); return; }
+    const original = selection;
+    try { await navigator.clipboard.writeText(rangeText()); }
+    catch { if (selection === original) say("Clipboard unavailable. Use your device’s copy shortcut."); return; }
+    if (selection !== original) return;
+    if (op === "cut") applyRange("clear");
+    else {
+      focusCell(original.end.r, original.end.c, false);
+      say("Copied selected cells.");
+    }
+  });
+
   /* ---------- cell editing ---------- */
   scroller.addEventListener("focusin", (e) => {
     const d = e.target.closest(".cell");
@@ -986,6 +1193,7 @@
     const d = e.target.closest(".cell");
     if (!d) return;
     const r = +d.dataset.r, c = +d.dataset.c;
+    if (selection) endRange();
     if (!editSession) { pushHistory({ cell: true, r, c, v: getCell(r, c) }); editSession = true; }
     const v = store(d.textContent);
     setCell(r, c, v);
@@ -1015,6 +1223,7 @@
     const d = e.target.closest(".cell");
     if (!d) return;
     const r = +d.dataset.r, c = +d.dataset.c;
+    if (rangeKey(e, { r, c })) { e.preventDefault(); return; }
     const n = model.header.length, last = model.rows.length - 1;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
@@ -1053,22 +1262,21 @@
     if (!text) return;
     if (text.length > MAX_CHARS) { say("Paste too large (max 25 MB)."); return; }
     const trimmed = text.replace(/\r?\n$/, "");
-    if (/[\t\n]/.test(trimmed)) {
-      const grid = T.parseDelimited(trimmed, "\t");
-      const r0 = +d.dataset.r, c0 = +d.dataset.c;
+    if (selection || /[\t\n]/.test(trimmed) || (text !== trimmed && trimmed.startsWith('"'))) {
+      const grid = T.parseDelimited(text, "\t", true);
+      if (!grid.length) return;
+      const width = grid.reduce((n, row) => Math.max(n, row.length), 0);
+      if (selection && grid.length === 1 && width === 1) {
+        applyRange("paste", grid[0][0]);
+        return;
+      }
+      const r0 = selection ? selection.top : +d.dataset.r, c0 = selection ? selection.left : +d.dataset.c;
+      if (r0 + grid.length > MAX_ROWS || c0 + width > MAX_COLS) { say("Paste exceeds the grid limit."); return; }
       mutate(() => {
-        grid.forEach((line, i) => {
-          const r = r0 + i;
-          while (r >= model.rows.length && addRow(model.rows.length));
-          if (r >= model.rows.length) return;
-          line.forEach((v, j) => {
-            const c = c0 + j;
-            while (c >= model.header.length && addCol(model.header.length));
-            if (c >= model.header.length) return;
-            if (r < 0) model.header[c] = v; else model.rows[r][c] = v;
-          });
-        });
-      }, "Pasted " + grid.length + " × " + Math.max.apply(null, grid.map((l) => l.length)) + " cells.", () => focusCell(r0, c0, false));
+        while (model.header.length < c0 + width) addCol(model.header.length);
+        while (model.rows.length < r0 + grid.length) addRow(model.rows.length);
+        setBlock(r0, c0, grid);
+      }, "Pasted " + grid.length + " × " + width + " cells.", () => focusCell(r0, c0, false));
       return;
     }
     if (!document.execCommand("insertText", false, trimmed)) {
@@ -1361,6 +1569,16 @@
   });
 
   function prepareDialog(id) {
+    if (id === "bulk") {
+      if (!selection) return false;
+      const { top, bottom, left, right } = selection;
+      for (const button of $("bulk").querySelectorAll("[data-op]")) {
+        const op = button.dataset.op;
+        button.disabled = (top < 0 && op.endsWith("Rows")) ||
+          (op === "deleteCols" && right - left + 1 === model.header.length) ||
+          (op === "down" && top === bottom) || (op === "right" && left === right);
+      }
+    }
     if (["sort", "filter", "find", "export"].includes(id)) {
       if (parsing || copyBtn.disabled) { say("Wait for the table to finish updating."); return false; }
       if (!model.header.length) { say("Create or import a table first."); return false; }
@@ -1488,6 +1706,11 @@
   });
 
   document.addEventListener("keydown", (e) => {
+    if (e.key === "Escape" && (selection || choosing) && !e.target.closest("dialog")) {
+      endRange();
+      say("Selection canceled.");
+      return;
+    }
     if (e.target.closest("dialog") || e.target === md || e.target.closest(".cell") || /INPUT|SELECT/.test(e.target.tagName)) return;
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? redo() : undo(); }

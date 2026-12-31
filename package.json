@@ -1,6 +1,6 @@
 {
   "name": "airgap-table",
-  "version": "0.3.0",
+  "version": "0.4.0",
   "description": "Offline, zero-dependency Markdown table formatter",
   "private": true,
   "license": "MIT",

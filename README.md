@@ -24,6 +24,19 @@ Choose **New table** to set the number of columns and rows, or **Paste data** to
 
 On narrow screens, switch between **Table** and **Markdown** using the tabs. On touchscreens, tap a row number or column letter to reveal its controls. Open **Offline & private** for live checks. **Wipe data** requires a second tap and clears the undo history.
 
+## Edit a range
+
+Drag between cells, click a cell and Shift-click another, or choose **Select range** and tap opposite corners. Use **Shift + arrows** to extend or shrink a range. Add Ctrl or ⌘ to reach the edge of the table. Press Esc to cancel.
+
+- **Actions** (Shift + F10) opens tools for the selected cells. On a single cell the shortcut opens tools for that cell, row or column.
+- **Copy, cut and paste** use Ctrl or ⌘ with C, X and V. Cells travel as plain TSV. Pasting one value fills the selection. A block starts at its top-left corner and can extend beyond the selection. Press Delete to clear cells.
+- **Fill down** (Ctrl or ⌘ + D) repeats the top row. **Fill right** (Ctrl or ⌘ + R) repeats the left column.
+- Insert, duplicate or delete entire rows or columns in one undoable step. Insertion adds as many rows or columns as selected. Row operations require a selection below the header.
+- The count includes blank cells. Sum and average use only numeric cells with a decimal point or plain digits, including signed values and scientific notation.
+- Headers stay visible while scrolling. **Freeze A** keeps the first column visible when the pane has room for another column.
+
+Clipboard text preserves formulas verbatim. Use protected CSV or TSV export when sharing untrusted data with a spreadsheet.
+
 ## File and table tools
 
 - **Import** opens a local UTF-8 `.md`, `.csv` or `.tsv` file up to 25 MB. The first row supplies the headers. Quoted line breaks in delimited files become `<br>` text to keep each Markdown row on one line.

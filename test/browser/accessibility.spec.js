@@ -25,6 +25,13 @@ for (const [name, options] of [["desktop", {}], ["mobile", phone]]) {
         await page.goto("/");
         await page.evaluate(axe.source);
         await audit(page, "editor");
+        await page.getByLabel("Row 1 column A").press("Shift+ArrowDown");
+        await audit(page, "selection");
+        await page.keyboard.press("Shift+F10");
+        await expect(page.locator("#bulk")).toBeVisible();
+        await audit(page, "range actions");
+        await page.keyboard.press("Escape");
+        await page.locator("#select-range").click();
         if (name === "mobile") {
           await page.locator("#table-tab").press("ArrowRight");
           await expect(page.locator("#md-tab")).toBeFocused();
