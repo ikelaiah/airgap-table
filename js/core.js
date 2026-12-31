@@ -31,16 +31,17 @@
     return "none";
   }
 
-  function cleanDelimitedRow(r) {
+  function cleanDelimitedRow(r, preserve) {
     return r.map(function (c) {
-      return c.trim().replace(/\r?\n/g, "<br>").replace(/(^|[^\\])\|/g, "$1\\|");
+      return (preserve ? c : c.trim()).replace(/\r\n?|\n/g, "<br>").replace(/\|/g, "\\|");
     });
   }
   function nonEmpty(row) { return row.some(function (c) { return c.trim() !== ""; }); }
 
   // Resumable RFC 4180-style tokenizer for CSV (sep ",") or TSV (sep "\t").
   // step(limit) consumes up to `limit` characters, so large input can be split across frames.
-  function DelimitedTokenizer(text, sep) {
+  function DelimitedTokenizer(text, sep, preserve) {
+    this.preserve = preserve;
     this.text = text; this.sep = sep; this.pos = 0;
     this.rows = []; this.row = []; this.cur = ""; this.q = false; this.done = false;
   }
@@ -58,14 +59,17 @@
       else if (ch === "\n" || ch === "\r") {
         if (ch === "\r" && text.charAt(i + 1) === "\n") i++;
         row.push(cur); cur = "";
-        if (nonEmpty(row)) this.rows.push(cleanDelimitedRow(row));
+        if (this.preserve || nonEmpty(row)) this.rows.push(cleanDelimitedRow(row, this.preserve));
         row = [];
       } else cur += ch;
     }
     this.pos = i; this.row = row; this.cur = cur; this.q = q;
     if (i >= text.length && !this.done) {
       row.push(cur);
-      if (nonEmpty(row)) this.rows.push(cleanDelimitedRow(row));
+      // A final record separator terminates the last row, not an extra empty row.
+      if (this.preserve ? text.length && !/[\r\n]$/.test(text) : nonEmpty(row)) {
+        this.rows.push(cleanDelimitedRow(row, this.preserve));
+      }
       this.row = []; this.cur = ""; this.done = true;
     }
     return this.done;
@@ -88,13 +92,13 @@
 
   // Resumable parser. step(limit) does a bounded slice of work and returns true when done;
   // progress() is 0..1; result() returns { header, align, rows }.
-  function Parser(text) {
-    this.fmt = detectFormat(text);
+  function Parser(text, format) {
+    this.fmt = format || detectFormat(text);
     this.align = null;
     this.grid = [];
     this.done = this.fmt === "empty";
     if (this.fmt === "tsv" || this.fmt === "csv") {
-      this.tok = new DelimitedTokenizer(text, this.fmt === "tsv" ? "\t" : ",");
+      this.tok = new DelimitedTokenizer(text, this.fmt === "tsv" ? "\t" : ",", !!format);
     } else if (!this.done) {
       this.lines = text.split(/\r?\n/);
       this.li = 0;
@@ -140,8 +144,8 @@
     return { header: grid[0] || [], align: a, rows: grid.slice(1) };
   };
 
-  function parse(text) {
-    var p = new Parser(text);
+  function parse(text, format) {
+    var p = new Parser(text, format);
     p.step(Infinity);
     return p.result();
   }
@@ -275,7 +279,78 @@
     return { header: header, align: align, rows: body };
   }
 
+  // Values in the model escape Markdown pipes. Search and export what the grid shows.
+  function displayCell(value) { return value.replace(/\\\|/g, "|"); }
+  function storeCell(value) { return displayCell(value.replace(/\r?\n/g, " ")).replace(/\|/g, "\\|"); }
+
+  function delimited(table, separator, protect = true) {
+    function field(raw) {
+      let value = displayCell(raw);
+      if (protect && /^(?:[\t\r\n]|\s*[=+@-])/.test(value) && !/^[+-]?\d+(?:\.\d+)?$/.test(value)) {
+        value = "'" + value;
+      }
+      return value.includes(separator) || /["\r\n]/.test(value)
+        ? '"' + value.replace(/"/g, '""') + '"' : value;
+    }
+    return [table.header, ...table.rows].map(row => row.map(field).join(separator)).join("\r\n") + "\r\n";
+  }
+
+  function sortOrder(rows, column, descending) {
+    const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
+    const values = rows.map(row => displayCell(row[column]).trim());
+    const numeric = values.every(v => !v || Number.isFinite(Number(v)));
+    return rows.map((_, i) => i).sort((i, j) => {
+      const a = values[i], b = values[j];
+      if (!a || !b) return Number(!a) - Number(!b);
+      const diff = numeric ? Number(a) - Number(b) : collator.compare(a, b);
+      return descending ? -diff : diff;
+    });
+  }
+
+  function filterRows(rows, column, query) {
+    const needle = query.toLowerCase();
+    const matches = value => displayCell(value).toLowerCase().includes(needle);
+    return rows.filter(row => column < 0 ? row.some(matches) : matches(row[column]));
+  }
+
+  function literal(query, matchCase) {
+    return new RegExp(query.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"), matchCase ? "gu" : "giu");
+  }
+
+  // Iterate lazily so a common search term doesn't allocate one object per hit.
+  function* findMatches(table, query, matchCase) {
+    if (!query) return;
+    const pattern = literal(query, matchCase);
+    for (let r = -1; r < table.rows.length; r++) {
+      const row = r < 0 ? table.header : table.rows[r];
+      for (let c = 0; c < row.length; c++) {
+        const value = displayCell(row[c]);
+        for (const hit of value.matchAll(pattern)) yield { r, c, value, index: hit.index, length: hit[0].length };
+      }
+    }
+  }
+
+  function replaceAll(table, query, replacement, matchCase, limit = Infinity) {
+    if (!query) return { table, count: 0 };
+    const pattern = literal(query, matchCase);
+    let count = 0, size = 0;
+    const replaceRow = row => row.map(raw => {
+      const value = displayCell(raw);
+      size += value.length;
+      if (size > limit) throw new RangeError("Replacement exceeds the table size limit.");
+      const result = value.replace(pattern, hit => {
+        count++;
+        size += replacement.length - hit.length;
+        if (size > limit) throw new RangeError("Replacement exceeds the table size limit.");
+        return replacement;
+      });
+      return result === value ? raw : storeCell(result);
+    });
+    return { table: { header: replaceRow(table.header), rows: table.rows.map(replaceRow), align: table.align }, count };
+  }
+
   var api = Object.freeze({
+    displayCell, storeCell, delimited, sortOrder, filterRows, findMatches, replaceAll,
     parse: parse, format: format, transpose: transpose, setAlign: setAlign,
     blank: blank, displayWidth: displayWidth, detectFormat: detectFormat,
     parseDelimited: parseDelimited, Parser: Parser, Formatter: Formatter,

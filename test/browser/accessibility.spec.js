@@ -30,7 +30,7 @@ for (const [name, options] of [["desktop", {}], ["mobile", phone]]) {
           await expect(page.locator("#md-tab")).toBeFocused();
           await audit(page, "Markdown tab");
         }
-        for (const id of ["create", "paste", "verify", "keys"]) {
+        for (const id of ["create", "paste", "verify", "keys", "import", "export", "sort", "filter", "find"]) {
           const trigger = page.locator('[data-dialog="' + id + '"]');
           await trigger.press("Enter");
           await expect(page.getByRole("dialog")).toBeVisible();
