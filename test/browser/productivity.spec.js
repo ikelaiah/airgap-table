@@ -158,6 +158,8 @@ test.describe("mobile", () => {
 test("large files sort, filter and export beyond the virtual window", async ({ page }) => {
   const lines = Array.from({ length: 100000 }, (_, i) => "Item " + i + "," + i);
   await importFile(page, "large.csv", "Item,Qty\n" + lines.join("\n"));
+  await expect(page.locator("#import")).toBeHidden();
+  await expect(page.locator(".grid")).toHaveAttribute("aria-rowcount", "100002", { timeout: 15000 });
   await expect(page.locator("#copy")).toBeEnabled({ timeout: 15000 });
   await open(page, "sort");
   await page.locator("#sort-column").selectOption("1");
