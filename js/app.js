@@ -490,6 +490,8 @@
     const n = model.header.length, row = model.rows[r];
     const tr = el("tr");
     tr.dataset.id = rowIds[r];
+    // The toolbar and editable header occupy the first two table rows.
+    tr.setAttribute("aria-rowindex", String(r + 3));
     tr.dataset.r = r;
     const g = el("th", "gutter");
     g.scope = "row";
@@ -559,7 +561,7 @@
     const wrap = el("div", "sheet");
     const table = el("table", "grid");
     table.setAttribute("aria-label", "Table editor");
-    table.setAttribute("aria-rowcount", String(model.rows.length + 1));
+    table.setAttribute("aria-rowcount", String(model.rows.length + 2));
     const thead = el("thead"), tbody = el("tbody");
 
     colWidths = computeColWidths();
@@ -575,8 +577,10 @@
     sizeColumns(table, cols);
 
     const bar = el("tr", "colbar");
+    bar.setAttribute("aria-rowindex", "1");
     bar.appendChild(el("th", "corner"));
     const head = el("tr", "head");
+    head.setAttribute("aria-rowindex", "2");
     head.appendChild(el("th", "gutter corner"));
 
     for (let c = 0; c < n; c++) {
@@ -942,8 +946,10 @@
     const mod = e.ctrlKey || e.metaKey;
     if (mod && (e.key === "z" || e.key === "Z")) { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if (mod && (e.key === "y" || e.key === "Y")) { e.preventDefault(); redo(); return; }
-    if (e.key === "Escape") { d.blur(); return; }
+    if (e.key === "Escape") { e.preventDefault(); $("align").focus(); return; }
     if (e.key === "Tab") {
+      if (e.shiftKey && r === -1 && c === 0) return;
+      if (!e.shiftKey && r === last && c === n - 1 && model.rows.length >= MAX_ROWS) return;
       e.preventDefault();
       if (e.shiftKey) {
         if (c > 0) focusCell(r, c - 1, true); else if (r > -1) focusCell(r - 1, n - 1, true);

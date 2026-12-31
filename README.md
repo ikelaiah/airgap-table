@@ -1,6 +1,6 @@
 # airgap-table
 
-Format, create and tidy Markdown tables in the browser. Fully offline, zero dependencies.
+Format, create and tidy Markdown tables in the browser. Fully offline, zero runtime dependencies.
 
 ## Features
 - Spreadsheet-style grid editor, synced live with the Markdown
@@ -10,24 +10,42 @@ Format, create and tidy Markdown tables in the browser. Fully offline, zero depe
 - Click a column's align button to cycle left / center / right
 - Paste Markdown, CSV or TSV into the Markdown box
 - Padded or compact output, transpose, undo/redo
-- Handles 100,000+ rows: virtual scrolling, time-sliced parsing and formatting, no freezing
+- Handles 100,000+ rows with virtual scrolling and time-sliced parsing and formatting
 - Wide-character aware (CJK, emoji)
 - Live safety indicators and a Wipe button
 
 ## Use
 - **No install:** open `index.html` in a browser.
 - **Local server (optional):** `node serve.js` → http://127.0.0.1:8787
-- **Shortcut:** `Ctrl+Enter` formats input.
+- **Shortcuts** — `Ctrl+Enter` formats input. Press `Esc` in a cell to focus **Align all**, or `Shift+Tab` in the first header to reach the column controls.
 
 Choose **New table** to set the number of columns and rows, or **Paste data** to import Markdown, CSV, or spreadsheet cells. Either action replaces the sample table and can be undone. Edit in either pane, then use **Copy Markdown**.
 
 On narrow screens, switch between **Table** and **Markdown** using the tabs. On touchscreens, tap a row number or column letter to reveal its controls. Open **Offline & private** for live checks. **Wipe data** requires a second tap and clears the undo history.
 
 ## Test
+
+Run `npm test` on Node 18+ for the dependency-free parser and formatter tests.
+
+For the full reliability suite, use Node 20+ (CI uses Node 24). Only the test tools require installation.
+
 ```bash
-npm test
+npm ci
+npx playwright install --with-deps chromium
+npm run test:all
 ```
-Requires Node 18+. No packages installed.
+
+If Chromium is already installed, skip the browser download and run
+`CHROMIUM_PATH=/usr/bin/chromium npm run test:all` with its actual path.
+Use `npm run test:browser` to run just the browser tests. Playwright starts
+and stops its own server on `127.0.0.1:8788`. Leave that port free.
+
+GitHub Actions runs both suites on pushes and pull requests. The browser checks cover these areas.
+
+- Desktop and touch editing, keyboard focus, dialogs, synchronized output, clipboard handling and history.
+- Automated WCAG A/AA checks with axe in light and dark mode. Manual screen reader checks are still needed to assess the experience with assistive technology.
+- Offline operation, allowed assets, browser storage, content security policies and wiping data.
+- A 100,000-row import on both layouts. The test checks for a browser task running during import, completion within a 15-second wait, fewer than 100 rendered data rows at each end, and full output when copying a preview. These thresholds guard against regressions and do not predict performance on every device.
 
 ## Security
 See [SECURITY.md](SECURITY.md).
