@@ -111,11 +111,12 @@
           </button>
         </div>
         <div id="grid-scroll" class="grid-scroll"></div>
-        <p class="hint">
-          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m4 3 16 10-7 1-4 7z"/></svg>
-          <span class="pointer-hint">Select a cell to edit. Drag row or column handles to reorder.</span>
-          <span class="touch-hint">Tap a row number or column letter for tools.</span>
-        </p>
+        <div class="hint" role="group" aria-label="Grid tools">
+          <button id="select-range" aria-pressed="false" title="Choose opposite corners, drag across cells or use Shift + arrows">Select range</button>
+          <button id="freeze" aria-pressed="false" title="Keep the first column visible while scrolling">Freeze A</button>
+          <button id="range-actions" data-dialog="bulk" aria-haspopup="dialog" hidden>Actions</button>
+          <span id="stats" role="status"></span>
+        </div>
       </section>
 
       <div id="split" class="resize" role="separator" aria-label="Table pane width" aria-orientation="vertical" aria-controls="table-pane" tabindex="0"></div>
@@ -278,9 +279,38 @@
     </form>
   </dialog>
 
+  <dialog id="bulk" aria-labelledby="bulk-title">
+    <h2 id="bulk-title" tabindex="-1" autofocus>Range actions</h2>
+    <p id="bulk-info"></p>
+    <div class="bulk-buttons">
+      <button data-op="copy">Copy cells</button>
+      <button data-op="cut">Cut cells</button>
+      <button data-op="down">Fill down</button>
+      <button data-op="right">Fill right</button>
+      <button data-op="clear">Clear cells</button>
+    </div>
+    <h3>Entire rows and columns</h3>
+    <div class="bulk-buttons">
+      <button data-op="insertRows">Insert below</button>
+      <button data-op="insertCols">Insert right</button>
+      <button data-op="duplicateRows">Duplicate rows</button>
+      <button data-op="duplicateCols">Duplicate columns</button>
+      <button data-op="deleteRows">Delete rows</button>
+      <button data-op="deleteCols">Delete columns</button>
+    </div>
+    <div class="dialog-actions"><button data-close>Cancel</button></div>
+  </dialog>
+
   <dialog id="keys" aria-labelledby="keys-title">
     <h2 id="keys-title" tabindex="-1" autofocus>Keyboard shortcuts</h2>
     <dl>
+      <dt>Extend range</dt><dd>Shift + arrows</dd>
+      <dt>Extend to edge</dt><dd>Ctrl / ⌘ + Shift + arrows</dd>
+      <dt>Range actions</dt><dd>Shift + F10</dd>
+      <dt>Copy, cut or paste cells</dt><dd>Ctrl / ⌘ + C, X or V</dd>
+      <dt>Fill down or right</dt><dd>Ctrl / ⌘ + D or R</dd>
+      <dt>Clear selected cells</dt><dd>Delete</dd>
+      <dt>Cancel range</dt><dd>Esc</dd>
       <dt>Next cell</dt><dd>Tab</dd>
       <dt>Next row</dt><dd>Enter</dd>
       <dt>Move backward</dt><dd>Shift + Tab or Enter</dd>
@@ -320,7 +350,7 @@
     <ul class="safety-grid">
       <li><h3>Network policy</h3><p>The page blocks outbound connections with <code>connect-src 'none'</code>. A warning appears if a policy violation is detected.</p></li>
       <li><h3>Plain text only</h3><p>Code pasted into cells or Markdown stays text. The page blocks external images and fonts.</p></li>
-      <li><h3>Your clipboard</h3><p>File imports stay local. Paste using your device’s controls. Copy Markdown writes to your clipboard. Wiping the table clears its undo history. Your clipboard and downloaded files are unaffected.</p></li>
+      <li><h3>Your clipboard</h3><p>File imports stay local. Paste using your device’s controls. Copy and cut write to your clipboard. Wiping the table clears its undo history. Your clipboard and downloaded files are unaffected.</p></li>
       <li><h3>How to verify</h3><p>Open the Network panel in your browser’s developer tools. Edit or paste and check for new requests. You can also disconnect and keep working.</p></li>
     </ul>
     <div class="dialog-actions"><button data-close>Close</button></div>

@@ -14,4 +14,4 @@ Use local system sans-serif for controls and table cells. Keep Markdown and its 
 
 ## Interaction
 
-Keep filtered previews read-only with a visible row count and separate clear and keep actions. Support keyboard navigation, pointer hover and touch. On touchscreens, let users reveal row and column tools before acting. Preserve live privacy warnings across paste feedback. Show copy success in place and announce it in the status area. Respect reduced motion. Wipe clears the data immediately after confirmation.
+Keep selection statistics and range tools below the grid. Offer drag, Shift with arrows and two-corner touch selection. Keep filtered previews read-only with a visible row count and separate clear and keep actions. Support keyboard navigation, pointer hover and touch. On touchscreens, let users reveal row and column tools before acting. Preserve live privacy warnings across paste feedback. Show copy success in place and announce it in the status area. Respect reduced motion. Wipe clears the data immediately after confirmation.

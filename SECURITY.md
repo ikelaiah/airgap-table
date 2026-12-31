@@ -10,7 +10,9 @@
 
 ## Local files
 
-Import reads only a file selected in the browser. Export creates a download on your device. **Wipe data** cannot remove downloaded files, originals or clipboard contents. The app clears filter and search state along with the table and its undo history.
+Import reads only a file selected in the browser. Export creates a download on your device. **Wipe data** cannot remove downloaded files, originals or clipboard contents. The app clears selection, filter and search state along with the table and its undo history.
+
+Range copy and cut write plain TSV to the clipboard, including formula-like values exactly as entered. Paste uses the browser paste event. The app never requests clipboard read permission.
 
 CSV and TSV exports default to prefixing formula-like fields with an apostrophe. Spreadsheet applications differ in how they interpret text. Review untrusted files before opening them in a spreadsheet.
 

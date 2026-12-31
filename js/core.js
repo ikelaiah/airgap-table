@@ -75,8 +75,8 @@
     return this.done;
   };
 
-  function parseDelimited(text, sep) {
-    var t = new DelimitedTokenizer(text, sep);
+  function parseDelimited(text, sep, preserve) {
+    var t = new DelimitedTokenizer(text, sep, preserve);
     t.step(Infinity);
     return t.rows;
   }
@@ -295,6 +295,42 @@
     return [table.header, ...table.rows].map(row => row.map(field).join(separator)).join("\r\n") + "\r\n";
   }
 
+  // Header coordinates use row -1, matching the editor.
+  function rangeStats(table, { top, bottom, left, right }) {
+    let numbers = 0, sum = 0;
+    for (let r = top; r <= bottom; r++) {
+      const row = r < 0 ? table.header : table.rows[r];
+      for (let c = left; c <= right; c++) {
+        const text = row[c].trim();
+        if (!/^[+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?$/i.test(text)) continue;
+        const value = Number(text);
+        if (!Number.isFinite(value)) continue;
+        numbers++;
+        sum += value;
+      }
+    }
+    return { count: (bottom - top + 1) * (right - left + 1), sum, average: numbers ? sum / numbers : null };
+  }
+
+  // Validate the entire edit before touching any cell. Repeating a long value
+  // over a large range can otherwise exhaust memory during Markdown formatting.
+  function rangeValues(table, { top, bottom, left, right }, op, limit, value = "") {
+    const rows = [];
+    for (let r = top; r <= bottom; r++) {
+      const source = op === "down" ? top : r;
+      const row = source < 0 ? table.header : table.rows[source];
+      const line = [];
+      for (let c = left; c <= right; c++) {
+        const v = op === "down" ? row[c] : op === "right" ? row[left] : value;
+        limit -= v.length + 1;
+        if (limit < 0) throw new RangeError("Selection too large to fill.");
+        line.push(v);
+      }
+      rows.push(line);
+    }
+    return rows;
+  }
+
   function sortOrder(rows, column, descending) {
     const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: "base" });
     const values = rows.map(row => displayCell(row[column]).trim());
@@ -350,7 +386,7 @@
   }
 
   var api = Object.freeze({
-    displayCell, storeCell, delimited, sortOrder, filterRows, findMatches, replaceAll,
+    rangeStats, rangeValues, displayCell, storeCell, delimited, sortOrder, filterRows, findMatches, replaceAll,
     parse: parse, format: format, transpose: transpose, setAlign: setAlign,
     blank: blank, displayWidth: displayWidth, detectFormat: detectFormat,
     parseDelimited: parseDelimited, Parser: Parser, Formatter: Formatter,

@@ -132,3 +132,24 @@ test("explicit delimited file imports preserve spaces and empty records, includi
   assert.deepEqual(T.parse(T.delimited(table, ","), "csv"), table);
   assert.deepEqual(T.parse("Title\n\n", "tsv").rows, [[""]]);
 });
+
+test("range statistics count every cell and average only decimal numbers", () => {
+  const table = { header: ["Qty", "Type"], rows: [["-2", " 4.5 "], ["", "0x10"], ["1e1", "5 kg"]] };
+  assert.deepEqual(T.rangeStats(table, { top: -1, bottom: 2, left: 0, right: 1 }),
+    { count: 8, sum: 12.5, average: 12.5 / 3 });
+  assert.equal(T.rangeStats(table, { top: -1, bottom: -1, left: 0, right: 1 }).average, null);
+});
+
+test("range fills use original edge values and reject oversized results before applying", () => {
+  const table = T.parse("a,b\n1,2\n3,4");
+  const box = { top: 0, bottom: 1, left: 0, right: 1 };
+  assert.deepEqual(T.rangeValues(table, box, "down", 8), [["1", "2"], ["1", "2"]]);
+  assert.deepEqual(T.rangeValues(table, box, "right", 8), [["1", "1"], ["3", "3"]]);
+  assert.throws(() => T.rangeValues(table, box, "paste", 10, "abc"), RangeError);
+  assert.deepEqual(table.rows, [["1", "2"], ["3", "4"]]);
+});
+
+test("clipboard TSV preserves blank rows, tabs, quotes and escaped pipes", () => {
+  const table = { header: ["", " "], rows: [["", ""], ['a"b', "a\tb"], ["\\|", ""]] };
+  assert.deepEqual(T.parseDelimited(T.delimited(table, "\t", false), "\t", true), [table.header, ...table.rows]);
+});
