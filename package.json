@@ -1,11 +1,17 @@
 {
   "name": "airgap-table",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Offline, zero-dependency Markdown table formatter",
   "private": true,
   "license": "MIT",
   "scripts": {
     "start": "node serve.js",
-    "test": "node --test test/core.test.js"
+    "test": "node --test test/core.test.js",
+    "test:browser": "playwright test",
+    "test:all": "npm test && npm run test:browser"
+  },
+  "devDependencies": {
+    "@playwright/test": "1.62.1",
+    "axe-core": "4.14.1"
   }
 }
