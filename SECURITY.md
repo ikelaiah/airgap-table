@@ -8,6 +8,12 @@
 - **No form submissions to a server:** dialog forms run locally. The page enforces `form-action 'none'` and `base-uri 'none'`.
 - **Resource caps:** 25 MB input, 50 columns × 200,000 rows in the grid, undo history capped at ~60 MB. Large work runs in small time slices on the main thread (no Web Workers, so CSP stays `worker-src 'none'`).
 
+## Local files
+
+Import reads only a file selected in the browser. Export creates a download on your device. **Wipe data** cannot remove downloaded files, originals or clipboard contents. The app clears filter and search state along with the table and its undo history.
+
+CSV and TSV exports default to prefixing formula-like fields with an apostrophe. Spreadsheet applications differ in how they interpret text. Review untrusted files before opening them in a spreadsheet.
+
 ## In-page indicators
 
 Open **Offline & private** for details. If a check fails, the control changes to **Check privacy**.

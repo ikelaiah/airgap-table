@@ -83,3 +83,52 @@ test("chunked Formatter matches one-shot format", () => {
   assert.ok(empty.step(5));
   assert.equal(empty.result(), "| a   | b   |\n| --- | --- |\n");
 });
+
+test("file format overrides detection and delimited output escapes quotes and pipes", () => {
+  const table = T.parse('A|B,Label\r\n"a,b","C""D||E"\r\n', "csv");
+  assert.deepEqual(table.header.map(T.displayCell), ["A|B", "Label"]);
+  assert.deepEqual(table.rows[0].map(T.displayCell), ["a,b", 'C"D||E']);
+  for (const [format, separator] of [["csv", ","], ["tsv", "\t"]]) {
+    assert.deepEqual(T.parse(T.delimited(table, separator), format), table);
+  }
+});
+
+test("spreadsheet protection is optional and keeps signed decimal numbers", () => {
+  const table = T.parse("=header,+2\n@SUM(A1),-3.5\n+cmd,-cmd", "csv");
+  assert.equal(T.delimited(table, ","), "'=header,+2\r\n'@SUM(A1),-3.5\r\n'+cmd,'-cmd\r\n");
+  assert.equal(T.delimited(table, "\t", false), "=header\t+2\r\n@SUM(A1)\t-3.5\r\n+cmd\t-cmd\r\n");
+});
+
+test("sort handles decimals, stable ties, natural text and empty cells", () => {
+  const rows = [["3.7"], ["-10"], [""], ["3.70"], ["3.12"]];
+  assert.deepEqual(T.sortOrder(rows, 0, false), [1, 4, 0, 3, 2]);
+  assert.deepEqual(T.sortOrder(rows, 0, true), [0, 3, 4, 1, 2]);
+  assert.deepEqual(T.sortOrder([["A10"], ["a2"], ["A1"]], 0, false), [2, 1, 0]);
+});
+
+test("filter uses displayed text and a selected column or all columns", () => {
+  const rows = [["x\\|y", "abc"], ["ABC", "z"]];
+  assert.deepEqual(T.filterRows(rows, 0, "abc"), [rows[1]]);
+  assert.deepEqual(T.filterRows(rows, -1, "ABC"), rows);
+  assert.deepEqual(T.filterRows(rows, -1, "X|Y"), [rows[0]]);
+});
+
+test("find and replace is literal, case-aware, bounded and non-mutating", () => {
+  const t = T.parse("a.*\nA.*a.*");
+  assert.deepEqual([...T.findMatches(t, "a.*", true)].map(h => [h.r, h.index]), [[-1, 0], [0, 3]]);
+  const result = T.replaceAll(t, "a.*", "$&|", false, 100);
+  assert.equal(result.count, 3);
+  assert.equal(result.table.rows[0][0], "$&\\|$&\\|");
+  assert.throws(() => T.replaceAll(t, ".", "huge", false, 4), RangeError);
+  assert.equal(t.header[0], "a.*");
+});
+
+test("explicit delimited file imports preserve spaces and empty records, including across slices", () => {
+  const text = 'Name,Notes\r\n,\r\n"  Ada  ","Line 1\r\nLine 2"\r\n,\r\n';
+  const parser = new T.Parser(text, "csv");
+  while (!parser.step(1)) {}
+  const table = parser.result();
+  assert.deepEqual(table.rows, [["", ""], ["  Ada  ", "Line 1<br>Line 2"], ["", ""]]);
+  assert.deepEqual(T.parse(T.delimited(table, ","), "csv"), table);
+  assert.deepEqual(T.parse("Title\n\n", "tsv").rows, [[""]]);
+});

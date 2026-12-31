@@ -8,7 +8,8 @@ Format, create and tidy Markdown tables in the browser. Fully offline, zero runt
 - Drag (or arrow-key) to reorder rows and columns
 - Paste cells from Excel/Sheets straight into the grid
 - Click a column's align button to cycle left / center / right
-- Paste Markdown, CSV or TSV into the Markdown box
+- Paste or import Markdown, CSV and TSV, then download any of the three formats
+- Sort, filter, find and replace, and resize panes and columns
 - Padded or compact output, transpose, undo/redo
 - Handles 100,000+ rows with virtual scrolling and time-sliced parsing and formatting
 - Wide-character aware (CJK, emoji)
@@ -22,6 +23,15 @@ Format, create and tidy Markdown tables in the browser. Fully offline, zero runt
 Choose **New table** to set the number of columns and rows, or **Paste data** to import Markdown, CSV, or spreadsheet cells. Either action replaces the sample table and can be undone. Edit in either pane, then use **Copy Markdown**.
 
 On narrow screens, switch between **Table** and **Markdown** using the tabs. On touchscreens, tap a row number or column letter to reveal its controls. Open **Offline & private** for live checks. **Wipe data** requires a second tap and clears the undo history.
+
+## File and table tools
+
+- **Import** opens a local UTF-8 `.md`, `.csv` or `.tsv` file up to 25 MB. The first row supplies the headers. Quoted line breaks in delimited files become `<br>` text to keep each Markdown row on one line.
+- **Export** downloads the current table with headers. Markdown follows the Padded or Compact setting. CSV and TSV prefix formula-like values with an apostrophe by default. Only disable this for trusted data.
+- **Sort** orders whole rows by a column, with numbers sorted numerically in numeric columns and blanks last in both directions.
+- **Filter** previews case-insensitive matches in one column or all columns. Copy and export use the preview. Select **Clear filter** to restore the full table or **Keep rows** to edit just the matches. Undo restores the original rows.
+- **Find** searches literal text in headers and cells. Use **Find next** to step through hits, **Go to cell** to edit, or replace one or all. Leave the replacement empty to remove the text.
+- Drag the pane divider on wide screens or the right edge of a column letter to resize. A focused divider also accepts the left and right arrow keys. Double-click or press Home to reset. Sizes stay in this tab.
 
 ## Test
 
